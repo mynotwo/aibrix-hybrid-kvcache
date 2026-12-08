@@ -8,21 +8,40 @@ Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
 \newblock In {\em Proceedings of the 29th Symposium on Operating Systems
   Principles (SOSP)}, pages 611--626, 2023.
 
+\bibitem{aibrix_pr3221}
+Yu~Mao.
+\newblock {AIBrix} draft {PR} \#3221: Variable-payload byte-store contract and
+  bounded {MEMORY} backend.
+\newblock \url{https://github.com/vllm-project/aibrix/pull/3221}, 2026.
+
 \bibitem{aibrix_rfc3220}
 Yu~Mao.
-\newblock {AIBrix} {RFC} \#3220 and draft {PR} \#3221: Variable-payload
-  byte-store contract and bounded {MEMORY} backend for {KV} offloading.
-\newblock \url{https://github.com/vllm-project/aibrix/pull/3221}, 2026.
+\newblock {AIBrix} {RFC} \#3220: Variable-payload byte-store contract for
+  hybrid {KV} offloading.
+\newblock \url{https://github.com/vllm-project/aibrix/issues/3220}, 2026.
+
+\bibitem{aibrix_hybrid_issue1}
+Yu~Mao.
+\newblock Whole-model output equivalence investigation ({Issue} \#1).
+\newblock \url{https://github.com/mynotwo/aibrix-hybrid-kvcache/issues/1},
+  2026.
 
 \bibitem{mao2024compressibility}
 Yu~Mao, Weilan Wang, Hongchao Du, Nan Guan, and Chun~Jason Xue.
 \newblock On the compressibility of quantized large language models.
 \newblock {\em arXiv preprint arXiv:2403.01384}, 2024.
 
+\bibitem{aibrix2025whitepaper}
+{The AIBrix Team}.
+\newblock {AIBrix}: Towards scalable, cost-effective large language model
+  inference infrastructure.
+\newblock {\em arXiv preprint arXiv:2504.03648}, 2025.
+
 \bibitem{vllm_hybrid_kv}
 {vLLM Contributors}.
 \newblock Hybrid {KV} cache manager design.
 \newblock \url{https://docs.vllm.ai/en/latest/design/hybrid_kv_cache_manager/},
   2025.
+\newblock Accessed: 2026-12.
 
 \end{thebibliography}

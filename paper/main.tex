@@ -7,10 +7,8 @@
 \usepackage{microtype}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
-\usepackage{tabularx}
 \usepackage{xcolor}
 \usepackage{graphicx}
-\usepackage{listings}
 \usepackage{hyperref}
 
 \hypersetup{
@@ -20,25 +18,19 @@
   urlcolor=blue!60!black
 }
 
-\lstset{
-  basicstyle=\ttfamily\small,
-  breaklines=true,
-  frame=single,
-  rulecolor=\color{black!20},
-  backgroundcolor=\color{black!3}
-}
+\emergencystretch=3em
+\hyphenpenalty=50
 
 \title{\textbf{Storage Contracts for Hybrid KV-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence}}
 \author{
   Yu Mao \\
   ByteDance \\
-  \texttt{https://mynotwo.github.io/} \\
+  \url{https://mynotwo.github.io/} \\
   Code: \url{https://github.com/mynotwo/aibrix-hybrid-kvcache}
 }
 \date{December 2026}
 
 \begin{document}
-\sloppy
 \maketitle
 
 \begin{abstract}
@@ -47,15 +39,15 @@ Resuming a prefix in hybrid sequence models requires preserving two distinct cla
 
 \section{Introduction}
 
-Serving systems such as vLLM \cite{kwon2023vllm} and AIBrix typically offload Key-Value (KV) cache blocks of uniform fixed capacity across host memory and external L2 storage tiers. Hybrid models combining recurrent layers (such as Mamba or gated linear attention) with full-attention layers break this uniformity assumption \cite{vllm_hybrid_kv}: a reusable prefix boundary must bind recurrent state at an aligned step together with the full-attention spans on which that boundary depends, across every required tensor-parallel rank. Moreover, when records carry self-describing envelopes or lossless compression payloads \cite{mao2024compressibility}, stored objects no longer share a single fixed block size.
+Serving systems such as vLLM \cite{kwon2023vllm} and AIBrix \cite{aibrix2025whitepaper} typically offload Key-Value (KV) cache blocks of uniform fixed capacity across host memory and external L2 storage tiers. Hybrid models combining recurrent layers (such as Mamba or gated linear attention) with full-attention layers break this uniformity assumption \cite{vllm_hybrid_kv}: a reusable prefix boundary must bind recurrent state at an aligned step together with the full-attention spans on which that boundary depends, across every required tensor-parallel rank. Moreover, when records carry self-describing envelopes or lossless compression payloads \cite{mao2024compressibility}, stored objects no longer share a single fixed block size.
 
 Moving a tensor buffer without corrupting bytes is necessary, but it is not sufficient to establish either storage safety or correct model resumption. Under concurrent requests, an L2 cache backend must also prevent eviction or connector close while an active reader holds a zero-copy view, reject conflicting overwrites under the same key, avoid partial eviction when an incoming admission exceeds evictable capacity, and count envelope headers honestly so tiny payloads do not hide metadata overhead.
 
-This technical report scopes its claims strictly to the verified byte-store contract and reproducible CPU instrumentation in \texttt{aibrix-hybrid-kvcache} (and upstream draft PR~\#3221 \cite{aibrix_rfc3220}):
+This technical report scopes its claims strictly to the verified byte-store contract and reproducible CPU instrumentation in \texttt{aibrix-hybrid-kvcache} (proposed upstream in AIBrix RFC~\#3220 \cite{aibrix_rfc3220} and draft PR~\#3221 \cite{aibrix_pr3221}):
 \begin{enumerate}
-  \item \textbf{Optional variable-payload contract.} Backends opt into \texttt{ConnectorFeature(variable\_payload=True)} and expose \texttt{get\_bytes}, \texttt{put\_bytes}, and \texttt{lease\_bytes} without breaking existing fixed-block backends.
+  \item \textbf{Optional variable-payload contract.} Backends opt into \texttt{ConnectorFeature(\allowbreak variable\_payload=True)} and expose \texttt{get\_bytes} and \texttt{put\_bytes} without breaking existing fixed-block backends; \texttt{MemoryConnector} additionally provides reader-safe \texttt{lease\_bytes}.
   \item \textbf{Bounded \texttt{MemoryConnector} invariants.} We formalize buffer ownership (borrowing contiguous read-only \texttt{memoryview}s as 1-D byte views while copying strided or writable buffers), idempotent duplicate writes, atomic victim selection prior to eviction, and lease protection against eviction, deletion, and close.
-  \item \textbf{Honest envelope accounting and unresolved model boundaries.} We report reproducible \texttt{cpu-quickstart-v1} measurements separating payload, metadata, and framing bytes, bound transfer latency below by $S_{\text{wire}}/B$, and document open whole-model acceptance failures without relaxing acceptance gates.
+  \item \textbf{Honest envelope accounting and unresolved model boundaries.} We report reproducible \texttt{cpu-quickstart-v1} measurements separating payload, metadata, and framing bytes, bound transfer time below by $T_{\text{wire}} \ge S_{\text{wire}}/B$ for transferred byte volume $S_{\text{wire}} \ge 0$ and effective link bandwidth $B > 0$, and document open whole-model acceptance failures without relaxing acceptance gates.
 \end{enumerate}
 
 \section{Variable-Payload Byte-Store Contract}
@@ -69,28 +61,37 @@ In \texttt{MemoryConnector} (\texttt{l2/connectors/memory.py}), payload ingestio
   \item If \texttt{payload} is a C-contiguous, read-only \texttt{memoryview}, the store borrows it zero-copy as a 1-D byte view (\texttt{payload.cast("B")}), counting its exact byte length rather than its first shape dimension. Borrowing requires the caller not to mutate the underlying backing buffer while stored or leased.
   \item Writable or non-contiguous (strided) buffers are copied into immutable \texttt{bytes} on admission so stored capacity and byte equality never alias concurrent caller mutations.
 \end{itemize}
-Fixed-block \texttt{get}/\texttt{put} methods remain functional by delegating to \texttt{get\_bytes}/\texttt{put\_bytes} over single \texttt{MemoryRegion} objects.
+Fixed-block \texttt{get}/\texttt{put} methods remain functional by delegating to \texttt{get\_bytes}/\texttt{put\_bytes} over single \texttt{MemoryRegion} objects. Note that \texttt{lease\_bytes} is currently verified as a standalone \texttt{MemoryConnector} primitive; the experimental vLLM hybrid store (\texttt{HybridStore.\_fetch} in \texttt{integration/vllm/hybrid/store.py}) retrieves stored envelopes via \texttt{get\_bytes}.
+
+Figure~\ref{fig:storage_contract} summarizes both the variable-payload wire envelope and the bounded \texttt{MemoryConnector} state transitions alongside the unresolved whole-model acceptance boundary.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_storage_contract.pdf}
+\caption{Variable-payload storage contract and scope boundary. (a)~General L2 wire envelopes sum 24~B framing and 513--524~B metadata across two synthetic records (\texttt{cpu-quickstart-v1}). (b)~The verified \texttt{MemoryConnector} CPU lease and atomic pre-eviction state machine sits strictly separate from the unresolved 256K whole-model acceptance gate.}
+\label{fig:storage_contract}
+\end{figure}
 
 \subsection{Admission, Idempotency, and Reader-Safe Leases}
 
-\texttt{MemoryConnector} protects stored entries with a re-entrant lock (\texttt{RLock}) and an \texttt{OrderedDict} maintaining least-recently-used (LRU) order. Its state transitions enforce five invariants:
+\texttt{MemoryConnector} protects stored entries with a re-entrant lock (\texttt{RLock}) and an \texttt{OrderedDict} maintaining least-recently-used (LRU) order. Operations before \texttt{open()} or after \texttt{close()} raise \texttt{RuntimeError}. Its state transitions enforce five invariants:
 \begin{enumerate}
   \item \textbf{Idempotent vs.\ conflicting puts:} If \texttt{key} already exists with byte-identical payload, \texttt{put\_bytes} refreshes LRU recency and returns \texttt{Status.ok()}. If the incoming payload differs in any byte, \texttt{put\_bytes} returns \texttt{Status(StatusCodes.INVALID)} and leaves the existing entry unchanged.
-  \item \textbf{Oversized rejection:} Any single payload exceeding \texttt{capacity\_bytes} immediately returns \texttt{OUT\_OF\_MEMORY} without modifying the cache.
+  \item \textbf{Oversized rejection:} For any new key, a single payload exceeding \texttt{capacity\_bytes} returns \texttt{OUT\_OF\_MEMORY} prior to victim scanning without modifying the cache (an oversized write to an existing key fails earlier under Invariant~1 with \texttt{INVALID}, and writable or strided payloads are materialized as immutable \texttt{bytes} prior to the length check).
   \item \textbf{Atomic pre-eviction admission:} When inserting a new key of size $L$, the connector computes \texttt{needed = used\_bytes + L - capacity\_bytes} and scans LRU order for victims with \texttt{readers == 0}. Only if eligible unleased victims cover \texttt{needed} does it evict them and insert the new entry. If \texttt{needed > 0} remains after scanning all unleased entries, admission returns \texttt{OUT\_OF\_MEMORY} with zero evictions and unchanged \texttt{used\_bytes}.
-  \item \textbf{Reader-safe leases:} Entering \texttt{async with cache.lease\_bytes(key)} increments \texttt{entry.readers} and refreshes LRU order, guaranteeing the entry cannot be evicted by subsequent admissions, deleted (\texttt{delete} returns \texttt{DENIED}), or cleared by \texttt{close()} (\texttt{close} returns \texttt{DENIED} while any entry has \texttt{readers > 0}).
-  \item \textbf{Explicit memory scope:} \texttt{capacity\_bytes} (default 10~GiB via \texttt{AIBRIX\_KV\_CACHE\_OL\_MEMORY\_CAPACITY\_BYTES}) counts stored payload bytes only; it is process-local and volatile, excluding Python object headers, allocator fragmentation, temporary staging buffers, and PyTorch runtime memory.
+  \item \textbf{Reader-safe leases:} Entering \texttt{async with cache.lease\_bytes(key)} increments \texttt{entry.\allowbreak readers} and refreshes LRU order, yielding raw \texttt{bytes | memoryview} and raising \texttt{KeyError} if \texttt{key} is absent, while guaranteeing an active entry cannot be evicted by subsequent admissions, deleted (\texttt{delete} returns \texttt{DENIED}), or cleared by \texttt{close()} (\texttt{close} returns \texttt{DENIED} while any entry has \texttt{readers > 0}).
+  \item \textbf{Explicit memory scope:} \texttt{capacity\_bytes} (default 10~GiB via \texttt{AIBRIX\_KV\_CACHE\_\allowbreak OL\_MEMORY\_\allowbreak CAPACITY\_BYTES}) counts stored payload bytes only; it is process-local and volatile, excluding Python object headers, allocator fragmentation, temporary staging buffers, and PyTorch runtime memory.
 \end{enumerate}
 
 \section{Reproducible CPU Evaluation and Envelope Accounting}
 
 \subsection{CPU Quickstart Results (\texttt{cpu-quickstart-v1})}
 
-The pinned CPU quickstart (\texttt{tools.cpu\_quickstart} at tag \texttt{cpu-quickstart-v1}) exercises the real \texttt{MemoryConnector}, lossless compression adapters (\texttt{IdentityCompressionAdapter} and \texttt{ZstdCompressionAdapter}), and causal \texttt{ShardedRingRecorder} trace validation without GPUs, vLLM servers, or model weights. Using two intentionally repetitive public synthetic payloads named \texttt{state} (4,096~B) and \texttt{span} (8,192~B; total 12,288 raw bytes) in a 32~KiB \texttt{MemoryConnector}, Table~\ref{tab:quickstart} summarizes the measured outputs recorded on macOS~26.3.2 arm64 (Python~3.12.13, Torch~2.14.1, \texttt{zstandard}~0.25.0).
+The pinned CPU quickstart (\texttt{tools.cpu\_quickstart} at tag \texttt{cpu-quickstart-v1}, base runtime commit \texttt{8c4a52e0}) exercises the general L2 compression adapter layer (\texttt{IdentityCompression\allowbreak Adapter} and \texttt{ZstdCompression\allowbreak Adapter}) on top of \texttt{MemoryConnector} alongside causal \texttt{ShardedRing\allowbreak Recorder} trace validation, without GPUs, vLLM servers, or model weights. (By contrast, the experimental vLLM hybrid connector in \texttt{integration/\allowbreak vllm/\allowbreak hybrid/\allowbreak record.py} uses a dedicated 12-byte-framed \texttt{RecordCodec} supporting \texttt{IDENTITY} and GPU \texttt{nvCOMP} Asymmetric Numeral Systems, \texttt{ANS}, rather than CPU Zstd.) Using two intentionally periodic public synthetic byte arrays (\texttt{state = b"state:00" * 512}, 4,096~B; \texttt{span = bytes(range(256)) * 32}, 8,192~B; total 12,288 raw bytes) in a 32~KiB \texttt{MemoryConnector}, Table~\ref{tab:quickstart} summarizes the measured outputs recorded on macOS~26.3.2 arm64 (Python~3.12.13, Torch~2.14.1, \texttt{zstandard}~0.25.0).
 
 \begin{table}[t]
 \centering
-\caption{Full envelope accounting and invariant checks from \texttt{cpu-quickstart-v1} (\texttt{quickstart-evidence.json}). All 16 trace events (8 per arm) pass validation with zero dropped events.}
+\caption{Full envelope accounting from \texttt{cpu-quickstart-v1} (\texttt{quickstart-evidence.json}). Byte columns sum 2 synthetic records (\texttt{state} + \texttt{span}; 12~B framing and 256--263~B metadata per record), and all 16 trace events (8 per arm) pass with zero drops. Compression ratios reflect periodic synthetic inputs rather than real model KV tensors.}
 \label{tab:quickstart}
 \small
 \begin{tabular}{@{}lrrrrrr@{}}
@@ -103,32 +104,39 @@ Arm & Raw (B) & Payload (B) & Metadata (B) & Framing (B) & Stored (B) & Raw / En
 \end{tabular}
 \end{table}
 
-Both arms achieve \texttt{bytewise\_equal = true}, trigger explicit rejection on wrong generation (\texttt{CompressionIdentityError}) and corrupted checksum (\texttt{CompressionIntegrityError}), and pass trace dependency validation across all 8 events per arm (\texttt{encode $\to$ store $\to$ load $\to$ decode} for each record). In a separate 12-byte \texttt{MemoryConnector} suite (\texttt{capacity\_checks}), all five state invariants pass: idempotent overwrite, conflicting overwrite rejection, lease protection against both a 9-byte admission and \texttt{close()}, preservation of all existing keys on rejected admission, and post-lease LRU eviction when admitting an 8-byte entry.
+Both arms achieve \texttt{bytewise\_equal = true}, trigger explicit rejection on wrong generation (\texttt{Compression\allowbreak IdentityError}) and corrupted checksum (\texttt{Compression\allowbreak IntegrityError}), and pass trace dependency validation across all 8 events per arm (\texttt{codec\_encode} $\to$ \texttt{l2\_put} $\to$ \texttt{l2\_get} $\to$ \texttt{codec\_decode} for each record). In a separate 12-byte \texttt{MemoryConnector} suite (\texttt{capacity\_checks}), all five scenario checks pass---exercising Invariants~1 and~3 as well as lease protection against eviction and \texttt{close()} (Invariant~4): idempotent overwrite, conflicting overwrite rejection, lease protection against both a 9-byte admission and \texttt{close()}, preservation of all existing keys on rejected admission, and post-lease LRU eviction when admitting an 8-byte entry.
 
 \subsection{Why Envelope Accounting and Transfer Bounds Matter}
 
-Table~\ref{tab:quickstart} illustrates why compression metrics must include envelope overhead: on \texttt{CPU zstd}, the compressed payload shrinks to 301~B, while metadata (513~B) and framing (24~B) account for 64.1\% of the 838~B stored object. Comparing raw bytes solely against compressed payload bytes would overstate storage efficiency on small records, so \texttt{raw\_to\_envelope\_ratio} uses full stored bytes in the denominator.
+Table~\ref{tab:quickstart} and Figure~\ref{fig:envelope} illustrate why compression metrics must include envelope overhead: on \texttt{CPU zstd}, the compressed payload shrinks to 301~B, while metadata (513~B) and framing (24~B) account for 64.1\% of the 838~B stored object. Comparing raw bytes solely against compressed payload bytes would overstate storage efficiency on small records, so \texttt{raw\_to\_envelope\_ratio} uses full stored bytes in the denominator.
 
-Similarly, smaller stored objects do not automatically translate into lower request latency. For any path transferring $S_{\text{wire}}$ bytes at effective bandwidth $B$, transfer time is bounded below by:
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_envelope_accounting.pdf}
+\caption{Envelope byte accounting in \texttt{cpu-quickstart-v1} (\texttt{n = 2} synthetic records summed per arm). (a)~Total stored record footprint with an inset magnifying the 838~B \texttt{CPU zstd} envelope. (b)~Normalized record composition showing that 537~B of metadata and framing dominates 64.1\% of packed storage.}
+\label{fig:envelope}
+\end{figure}
+
+Similarly, smaller stored objects do not automatically translate into lower request latency. For any link transferring $S_{\text{wire}} \ge 0$ bytes at effective bandwidth $B > 0$, transfer time is bounded below by:
 \begin{equation}
-  T_{\text{wire}} \ge \frac{S_{\text{wire}}}{B}.
+  T_{\text{wire}} \ge \frac{S_{\text{wire}}}{B},
 \end{equation}
-End-to-end restore latency depends on overlapped encode, copy, decode, staging, and model compute timelines, and in multi-rank tensor-parallel setups cannot finish before the slowest required rank completes restoration. Because \texttt{cpu-quickstart-v1} runs CPU Zstd locally without PCIe transfer or serving requests, this report makes no TTFT, throughput, or end-to-end speedup claim.
+where $S_{\text{wire}}$ equals total \texttt{Stored (B)} across external L2 connector calls, whereas on host-to-device PCIe DMA in \texttt{HybridStore}, framing and JSON metadata are stripped on the CPU so transferred bytes equal raw \texttt{Payload (B)}. End-to-end restore latency depends on overlapped encode, copy, decode, staging, and model compute timelines, and in multi-rank tensor-parallel setups cannot finish before the slowest required rank completes restoration. Because \texttt{cpu-quickstart-v1} runs CPU Zstd locally without PCIe transfer or serving requests, this report makes no TTFT, throughput, or end-to-end speedup claim.
 
 \section{Constructed-Tensor Coverage and Unresolved Model Equivalence}
 
-Beyond the CPU quickstart, constructed-tensor unit suites documented in the repository's verification record (source commit \texttt{b0b4dbc0}) pass across both CPU and GPU environments: 56 hybrid layout/logic/store/codec tests pass on macOS CPU (7 CUDA tests skipped), all 63 pass on Linux H800 (Python~3.12, Torch~2.13.0+cu130, CUDA~13.0), and 660 compression, profiler, \texttt{MEMORY}, L2, and acceptance unit tests plus 17 request-ID acceptance tests pass on macOS CPU.
+Beyond the CPU quickstart, the repository's verification record documents four local test tiers targeting the vLLM~0.30.0 hybrid connector: at source commit \texttt{b0b4dbc0}, 56 constructed-tensor hybrid layout/logic/store/codec tests pass on macOS CPU (Python~3.14; 7 CUDA tests skipped) and all 63 pass on Linux H800 (Python~3.12, Torch~2.13.0+cu130, CUDA~13.0); additionally on macOS CPU, 660 compression, profiler, \texttt{MEMORY}, L2, and acceptance unit tests pass, and---following a subsequent benchmark-launch fix---17 request-ID benchmark/acceptance integration tests pass.
 
-Crucially, passing storage and tensor round-trip checks does \emph{not} establish whole-model output equivalence in vLLM serving:
+Crucially, passing storage and constructed-tensor round-trip checks does \emph{not} establish whole-model output equivalence in vLLM~0.30.0 serving (e.g., on Qwen3-Next):
 \begin{itemize}
-  \item In the public model investigation (source \texttt{a00a2620}, repository issue~\#1), an \texttt{IDENTITY} trial passed strict whole-model acceptance, a matched repeat failed output acceptance, and an \texttt{ANS} trial passed, even though per-rank byte verification and destination readback matched for all required state and span parts in all three trials. Although a connector-disabled control also exhibited output variability, it did not explain the failing connector trial.
+  \item In the public model investigation (source \texttt{a00a2620}, repository issue~\#1 \cite{aibrix_hybrid_issue1}), an \texttt{IDENTITY} trial passed strict whole-model acceptance, a matched repeat failed output acceptance, and a GPU nvCOMP \texttt{ANS} trial passed, even though per-rank byte verification and destination readback matched for all required state and span parts in all three trials. Although a connector-disabled control also exhibited output variability, it did not explain the failing connector trial.
   \item In the historical 256K run recorded in the verification record, whole-model acceptance remains \texttt{FAIL} due to absent per-rank verification and output token mismatches between external restore and local prefix hits.
 \end{itemize}
 We preserve the strict acceptance gate unaltered and leave whole-model output equivalence as an open investigation requiring matched engine/model revisions, per-rank bytewise provenance, and controlled floating-point baseline studies.
 
 \section{Conclusion}
 
-By isolating a small, testable variable-payload byte-store contract (\texttt{variable\_payload}, \texttt{get\_bytes}/\texttt{put\_bytes}, reader-safe leases, atomic pre-eviction admission, and full envelope accounting), AIBrix Hybrid KV Cache enables independent verification of storage and serialization invariants without requiring GPUs or private model weights, while keeping unresolved whole-model serving equivalence cleanly separated from verified storage guarantees.
+By isolating a small, testable variable-payload byte-store contract (\texttt{variable\_payload}, \texttt{get\_bytes} and \texttt{put\_bytes}, reader-safe leases, atomic pre-eviction admission, and full envelope accounting), AIBrix Hybrid KV Cache enables independent verification of storage and serialization invariants without requiring GPUs or private model weights, while keeping unresolved whole-model serving equivalence cleanly separated from verified storage guarantees.
 
 \bibliographystyle{plain}
 \bibliography{references}
