@@ -222,6 +222,21 @@ Full guides live at [aibrix.readthedocs.io](https://aibrix.readthedocs.io/latest
 - **[2025-04-04]** KubeCon EU keynote, with Google: [LLM-aware load balancing in Kubernetes](https://kccnceu2025.sched.com/event/1txC7/keynote-llm-aware-load-balancing-in-kubernetes-a-new-era-of-efficiency-clayton-coleman-distinguished-engineer-google-jiaxin-shan-software-engineer-bytedance)
 - **[2025-03-30]** ASPLOS'25 workshop: [Large-scale LLM inference infrastructure for systems research](https://docs.google.com/presentation/d/1YDVsPFTIgGXnROGaJ1VKuDDAB4T5fzpE/edit)
 
+## Citation
+
+If you use this repository or its variable-payload byte-store contract in your research, please cite:
+
+```bibtex
+@techreport{mao2026aibrixhybrid,
+  title       = {Storage Contracts for Hybrid {KV}-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence},
+  author      = {Mao, Yu},
+  institution = {ByteDance},
+  year        = {2026},
+  month       = dec,
+  url         = {https://github.com/mynotwo/aibrix-hybrid-kvcache/blob/main/paper/main.pdf}
+}
+```
+
 ## Community
 
 Contributions are welcome. Read the [contributing guide](./CONTRIBUTING.md), talk in [#aibrix](https://vllm-dev.slack.com/archives/C08EQ883CSV) on the vLLM Slack, or email [maintainers@aibrix.ai](mailto:maintainers@aibrix.ai).

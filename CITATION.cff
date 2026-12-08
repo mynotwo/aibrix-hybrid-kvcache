@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use AIBrix Hybrid KV Cache or its variable-payload byte-store contract, please cite our technical report and repository."
+title: "Storage Contracts for Hybrid KV-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence"
+type: software
+authors:
+  - family-names: Mao
+    given-names: Yu
+    affiliation: ByteDance
+    website: "https://mynotwo.github.io/"
+repository-code: "https://github.com/mynotwo/aibrix-hybrid-kvcache"
+url: "https://github.com/mynotwo/aibrix-hybrid-kvcache"
+license: Apache-2.0
+date-released: "2026-12-07"
+keywords:
+  - kv-cache
+  - hybrid-models
+  - storage-contract
+  - lossless-compression
+  - vllm
+preferred-citation:
+  type: report
+  title: "Storage Contracts for Hybrid KV-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence"
+  authors:
+    - family-names: Mao
+      given-names: Yu
+  year: 2026
+  month: 12
+  url: "https://github.com/mynotwo/aibrix-hybrid-kvcache"
