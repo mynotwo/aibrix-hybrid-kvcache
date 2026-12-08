@@ -227,10 +227,9 @@ Full guides live at [aibrix.readthedocs.io](https://aibrix.readthedocs.io/latest
 If you use this repository or its variable-payload byte-store contract in your research, please cite:
 
 ```bibtex
-@techreport{mao2026aibrixhybrid,
+@misc{mao2026aibrixhybrid,
   title       = {Storage Contracts for Hybrid {KV}-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence},
   author      = {Mao, Yu},
-  institution = {ByteDance},
   year        = {2026},
   month       = dec,
   url         = {https://github.com/mynotwo/aibrix-hybrid-kvcache/blob/main/paper/main.pdf}
