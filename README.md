@@ -25,6 +25,8 @@ cluster. Use the investigation to judge the remaining integration work.
 
 ## Explore
 
+- [Technical report (PDF)](https://mynotwo.github.io/assets/pdfs/aibrix-hybrid-kvcache.pdf) ([repository copy](paper/main.pdf)):
+  formal variable-payload byte-store contract, envelope accounting, and unresolved whole-model equivalence boundary.
 - [Connector guide](python/aibrix_kvcache/aibrix_kvcache/integration/vllm/hybrid/README.md):
   configuration, failure behavior, limitations and benchmark commands.
 - [Technical note](python/aibrix_kvcache/tools/qwen_next_hybrid/TECHNICAL_NOTE.md):
@@ -100,6 +102,21 @@ experimental integration available for review.
 Licensed under Apache-2.0. Original AIBrix copyright and contribution history
 are preserved. The upstream overview below describes AIBrix, not capabilities
 validated by this experimental extension.
+
+## Citation
+
+If you use this repository or its variable-payload byte-store contract in your research, please cite our [technical report (PDF)](https://mynotwo.github.io/assets/pdfs/aibrix-hybrid-kvcache.pdf) ([repository copy](paper/main.pdf)):
+
+```bibtex
+@misc{mao2026aibrixhybrid,
+  title        = {Storage Contracts for Hybrid {KV}-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence},
+  author       = {Mao, Yu},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Technical Report},
+  url          = {https://mynotwo.github.io/assets/pdfs/aibrix-hybrid-kvcache.pdf}
+}
+```
 
 ---
 
@@ -221,20 +238,6 @@ Full guides live at [aibrix.readthedocs.io](https://aibrix.readthedocs.io/latest
 - **[2025-06-10]** KubeCon China: [Cost-effective Kubernetes control plane for vLLM](https://kccncchn2025.sched.com/event/1x5im/introducing-aibrix-cost-effective-and-scalable-kubernetes-control-plane-for-vllm-jiaxin-shan-liguang-xie-bytedance)
 - **[2025-04-04]** KubeCon EU keynote, with Google: [LLM-aware load balancing in Kubernetes](https://kccnceu2025.sched.com/event/1txC7/keynote-llm-aware-load-balancing-in-kubernetes-a-new-era-of-efficiency-clayton-coleman-distinguished-engineer-google-jiaxin-shan-software-engineer-bytedance)
 - **[2025-03-30]** ASPLOS'25 workshop: [Large-scale LLM inference infrastructure for systems research](https://docs.google.com/presentation/d/1YDVsPFTIgGXnROGaJ1VKuDDAB4T5fzpE/edit)
-
-## Citation
-
-If you use this repository or its variable-payload byte-store contract in your research, please cite:
-
-```bibtex
-@misc{mao2026aibrixhybrid,
-  title       = {Storage Contracts for Hybrid {KV}-Cache Offloading: Variable-Payload Semantics, Envelope Accounting, and Unresolved Model Equivalence},
-  author      = {Mao, Yu},
-  year        = {2026},
-  month       = dec,
-  url         = {https://github.com/mynotwo/aibrix-hybrid-kvcache/blob/main/paper/main.pdf}
-}
-```
 
 ## Community
 
